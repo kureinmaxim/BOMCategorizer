@@ -80,6 +80,8 @@ if edition == 'modern':
     bom_categorizer_modules.extend([
         'bom_categorizer/gui/__init__.py',
         'bom_categorizer/gui/main_window.py',
+        'bom_categorizer/gui/help_dialogs.py',
+        'bom_categorizer/DRAG_DROP_README.md',
         'bom_categorizer/gui/dialogs.py',
         'bom_categorizer/gui/sections.py',
         'bom_categorizer/gui/menu.py',
