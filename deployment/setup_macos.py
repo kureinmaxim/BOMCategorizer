@@ -11,6 +11,8 @@ import json
 import sys
 from pathlib import Path
 
+from macos_bundle import package_data_files
+
 # Проверка наличия иконки
 if not Path('assets/icon.icns').exists():
     print("⚠️  ВНИМАНИЕ: Файл assets/icon.icns не найден!")
@@ -60,55 +62,15 @@ with open(config_file, 'r', encoding='utf-8') as f:
 
 APP = [app_file]
 
-# Формируем список модулей bom_categorizer
-bom_categorizer_modules = [
-    'bom_categorizer/__init__.py',
-    'bom_categorizer/main.py',
-    'bom_categorizer/component_database.py',
-    'bom_categorizer/config_manager.py',  # Для инициализации конфигов из шаблонов
-    'bom_categorizer/classifiers.py',
-    'bom_categorizer/parsers.py',
-    'bom_categorizer/excel_writer.py',
-    'bom_categorizer/txt_writer.py',
-    'bom_categorizer/formatters.py',
-    'bom_categorizer/utils.py',
-    'bom_categorizer/podborka_extractor.py',
-]
-
-# Добавляем GUI модули для Modern Edition
-if edition == 'modern':
-    bom_categorizer_modules.extend([
-        'bom_categorizer/gui/__init__.py',
-        'bom_categorizer/gui/main_window.py',
-        'bom_categorizer/gui/help_dialogs.py',
-        'bom_categorizer/DRAG_DROP_README.md',
-        'bom_categorizer/gui/dialogs.py',
-        'bom_categorizer/gui/sections.py',
-        'bom_categorizer/gui/menu.py',
-        'bom_categorizer/gui/scaling.py',
-        'bom_categorizer/gui/search.py',
-        'bom_categorizer/gui/search_methods.py',
-        'bom_categorizer/gui/workers.py',
-        'bom_categorizer/gui/drag_drop.py',
-        'bom_categorizer/gui/ai_classifier.py',
-        'bom_categorizer/gui/pdf_search.py',
-        'bom_categorizer/gui/pdf_search_dialogs.py',
-        'bom_categorizer/pdf_exporter.py',
-        'bom_categorizer/styles.py',
-        'bom_categorizer/cli_interactive.py',
-    ])
-else:
-    bom_categorizer_modules.extend([
-        'bom_categorizer/gui.py',
-    ])
-
+# py2app copies each data_files group into one directory. Keep the
+# package tree intact so imports such as bom_categorizer.gui.main_window
+# resolve to the right files, and keep templates in their runtime paths.
 DATA_FILES = [
-    ('', [config_file]),
-    ('', ['config/config.json.template', 'config/config_qt.json.template']),  # Шаблоны
-    ('', ['config/rules.json']),  # Правила
-    ('', ['data/component_database_template.json']),  # Шаблон БД
-    ('bom_categorizer', bom_categorizer_modules),
+    ('config', ['config/config.json.template', 'config/config_qt.json.template',
+                'config/rules.json']),
+    ('data', ['data/component_database_template.json']),
 ]
+DATA_FILES.extend(package_data_files(Path('bom_categorizer'), edition))
 
 # Базовые опции
 OPTIONS = {

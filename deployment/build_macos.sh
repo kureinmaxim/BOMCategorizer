@@ -1,7 +1,7 @@
 #!/bin/bash
 # Скрипт для создания macOS инсталлятора
 
-set -e  # Остановка при ошибке
+set -eo pipefail  # Остановка при ошибке, в том числе в конвейере сборки
 
 echo "🚀 Начинаем создание macOS инсталлятора..."
 
@@ -131,11 +131,9 @@ if [ "$EDITION" = "Modern Edition" ]; then
     # Modern Edition: исключаем Tkinter, используем только Qt
     echo -e "${GREEN}==> Сборка Modern Edition (PySide6) с параметром --edition=modern${NC}"
     python3 deployment/setup_macos.py py2app --edition=modern 2>&1 | tee deployment/build_py2app.log
-    BUILD_EXIT_CODE=$?
 else
     echo -e "${GREEN}==> Сборка Standard Edition (Tkinter) БЕЗ параметра edition${NC}"
     python3 deployment/setup_macos.py py2app 2>&1 | tee deployment/build_py2app.log
-    BUILD_EXIT_CODE=$?
 fi
 
 # Проверка создания .app (главный критерий успеха)
@@ -145,66 +143,11 @@ if [ ! -d "dist/${APP_NAME}.app" ]; then
     exit 1
 fi
 
-# Если py2app завершился с предупреждениями (обычно из-за missing optional imports)
-if [ $BUILD_EXIT_CODE -ne 0 ]; then
-    echo -e "${YELLOW}⚠️  py2app завершился с кодом: $BUILD_EXIT_CODE${NC}"
-    echo -e "${YELLOW}⚠️  Обычно это предупреждения об опциональных модулях (win32com, matplotlib, и т.д.)${NC}"
-    echo -e "${GREEN}📦 Но .app bundle создан успешно!${NC}"
-    
-    # Проверяем, нужна ли ручная подпись
-    if ! codesign -v "dist/${APP_NAME}.app" 2>&1 >/dev/null; then
-        echo -e "${BLUE}🔐 Пробуем подписать вручную ad-hoc подписью...${NC}"
-        
-        if codesign --force --deep --sign - "dist/${APP_NAME}.app" 2>&1; then
-            echo -e "${GREEN}✅ Ручная подпись успешна${NC}"
-        else
-            echo -e "${YELLOW}⚠️  Ручная подпись не удалась${NC}"
-            echo -e "${BLUE}ℹ️  Приложение может работать и без подписи на этом Mac${NC}"
-            echo -e "${BLUE}ℹ️  Для распространения потребуется правильная подпись${NC}"
-        fi
-    else
-        echo -e "${GREEN}✅ Приложение уже подписано${NC}"
-    fi
-else
-    echo -e "${GREEN}✅ py2app завершился без ошибок${NC}"
-fi
-
-echo -e "${GREEN}✅ .app bundle создан успешно${NC}"
-
-# Проверка версии в bundle
-echo -e "${BLUE}🔍 Проверка версии в bundle...${NC}"
-BUNDLE_CONFIG="dist/${APP_NAME}.app/Contents/Resources/${CONFIG_FILE}"
-if [ -f "${BUNDLE_CONFIG}" ]; then
-    BUNDLE_VERSION=$(python3 -c "import json; print(json.load(open('${BUNDLE_CONFIG}'))['app_info']['version'])" 2>/dev/null || echo "N/A")
-    echo -e "${GREEN}  ✓ Версия в bundle: ${BUNDLE_VERSION}${NC}"
-    if [ "${BUNDLE_VERSION}" != "${VERSION}" ]; then
-        echo -e "${RED}  ⚠️  ВНИМАНИЕ: Версия в bundle (${BUNDLE_VERSION}) не совпадает с ожидаемой (${VERSION})!${NC}"
-    fi
-else
-    echo -e "${YELLOW}  ⚠️  Конфиг не найден в bundle: ${BUNDLE_CONFIG}${NC}"
-fi
-
-# Очистка ненужных GUI файлов после сборки
-echo -e "${BLUE}🧹 Очистка ненужных GUI файлов...${NC}"
-BOM_CAT_DIR="dist/${APP_NAME}.app/Contents/Resources/bom_categorizer"
-if [ "$EDITION" = "Standard" ]; then
-    # Для Standard удаляем Qt файлы
-    rm -f "$BOM_CAT_DIR/gui_qt.py" "$BOM_CAT_DIR/dialogs_qt.py" 2>/dev/null
-    echo -e "${GREEN}  ✓ Удалены: gui_qt.py, dialogs_qt.py${NC}"
-else
-    # Для Modern Edition удаляем Tkinter GUI (если попал)
-    rm -f "$BOM_CAT_DIR/gui.py" 2>/dev/null
-    echo -e "${GREEN}  ✓ Tkinter файлы удалены${NC}"
-fi
-
-# Переподпись после модификации (иначе macOS убьет приложение)
-echo -e "${BLUE}🔐 Переподпись приложения...${NC}"
-codesign --remove-signature "dist/${APP_NAME}.app" 2>/dev/null
-if codesign --force --deep --sign - "dist/${APP_NAME}.app" 2>&1; then
-    echo -e "${GREEN}  ✓ Приложение подписано заново${NC}"
-else
-    echo -e "${YELLOW}  ⚠️  Подпись не удалась, но попробуем продолжить${NC}"
-fi
+# Verify the app before shipping the DMG. This also handles a damaged
+# liblzma produced by py2app when building with Homebrew Python.
+APP_BUNDLE="dist/${APP_NAME}.app"
+python3 deployment/macos_bundle.py "$APP_BUNDLE" "$VERSION"
+echo -e "${GREEN}✅ .app bundle проверен и подписан${NC}"
 
 # Создание DMG
 echo -e "${BLUE}💿 Создание DMG образа...${NC}"
